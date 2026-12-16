@@ -23,18 +23,31 @@ button:hover{background:#163a4c}button:disabled{opacity:.6;cursor:wait}.hint{fon
 #out{white-space:pre-wrap;word-wrap:break-word}.err{color:#b3392b}.status{color:var(--gold);font-weight:600;font-size:13px;letter-spacing:.4px;margin-bottom:10px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.chips button{background:var(--soft);color:var(--acc);border:1px solid var(--line);font-weight:500;font-size:13px;padding:7px 14px}
 .chips button:hover{background:#efe8da}
+h2{font:500 20px 'Playfair Display',serif;color:var(--acc);margin:6px 0 14px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:560px){.two{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}th{text-align:left;font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--mute);border-bottom:1px solid var(--line);padding:6px 8px}td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}td.n{text-align:right;white-space:nowrap}a{color:var(--acc)}.down{color:#1d7a4d;font-weight:600}.sum{font-size:17px;margin:2px 0 4px}.note{color:var(--mute);font-size:13px;margin-top:10px}
 footer{text-align:center;color:var(--mute);font-size:12px;padding:0 16px 32px}
 </style></head><body><header><div class="mark"><b>LM</b><span>LEISUREMOD</span><i>From comfort, legacy</i></div></header><main>
 <h1>Wayfair Pricing Assistant</h1>
 <p class="sub">Ask about LeisureMod Wayfair sales and margin. Answers use live Wayfair orders and Sellercloud costs only.</p>
 <div class="card">
   <div class="row"><label for="pass">Passcode</label><input id="pass" type="password" autocomplete="current-password"></div>
+  <h2>1. Ask a question</h2>
   <div class="row"><label for="q">Your question</label><textarea id="q" placeholder="e.g. Top 10 SKUs by gross profit in the last 14 days"></textarea>
   <div class="chips" id="chips"></div></div>
   <button id="go">Ask</button>
   <div class="hint">Tip: say the period you want ("last 7 days", "2 weeks", "last month"). Default is 30 days. An answer takes about 30 to 90 seconds.</div>
 </div>
 <div class="card" id="res" hidden><div id="st" class="status"></div><div id="out"></div></div>
+<div class="card" id="comp">
+  <h2>2. Competitor price check</h2>
+  <p class="sub" style="margin:0 0 14px">Enter a SKU. The assistant finds your Wayfair price for it, then lists up to 10 similar Wayfair listings priced below yours.</p>
+  <div class="two"><div class="row"><label for="sku">SKU</label><input id="sku" placeholder="e.g. LMOD1591" autocapitalize="characters"></div>
+  <div class="row"><label for="mp">My price (optional)</label><input id="mp" inputmode="decimal" placeholder="Only if not found automatically"></div></div>
+  <button id="cgo">Check competitors</button>
+  <div class="hint">Uses Google Shopping results limited to Wayfair. Takes about 10 to 30 seconds.</div>
+</div>
+<div class="card" id="cres" hidden><div id="cst" class="status"></div><div id="cout"></div></div>
+
 <script>
 const URL_='https://leisuremod.app.n8n.cloud/webhook/wayfair-assistant';
 const $=id=>document.getElementById(id);
@@ -52,5 +65,33 @@ $('go').onclick=async()=>{
     $('st').textContent='Done in '+Math.round((Date.now()-t0)/1000)+'s'+(j.days?' · data window: last '+j.days+' days':'');
   }catch(e){$('out').className='err';$('out').textContent='Could not reach the assistant. Check that the n8n workflow is published.';$('st').textContent=''}
   clearInterval(tick);$('go').disabled=false;
+};
+
+const CURL='https://leisuremod.app.n8n.cloud/webhook/wayfair-competitors';
+const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const usd=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+$('cgo').onclick=async()=>{
+  const p=$('pass').value,sku=$('sku').value.trim();
+  if(!p||!sku){alert('Enter the passcode and a SKU.');return}
+  $('cgo').disabled=true;$('cres').hidden=false;$('cout').innerHTML='';
+  const t0=Date.now(),tick=setInterval(()=>{$('cst').textContent='Working\u2026 '+Math.round((Date.now()-t0)/1000)+'s'},500);
+  try{
+    const r=await fetch(CURL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({sku:sku,myPrice:$('mp').value.trim(),passcode:p})});
+    let j={};try{j=await r.json()}catch(e){}
+    if(!r.ok||j.ok===false){$('cout').innerHTML='<div class="err">'+esc(j.answer||j.error||('Request failed ('+r.status+').'))+'</div>'}
+    else{
+      let h='<div class="sum"><b>'+esc(j.sku)+'</b>'+(j.name?' \u00b7 '+esc(j.name):'')+'</div>';
+      h+=j.myPrice!=null?'<div>My Wayfair price: <b>'+usd(j.myPrice)+'</b> <span class="note">('+esc(j.myPriceSource)+')</span></div>':'<div class="err">My price not found.</div>';
+      if(j.competitors&&j.competitors.length){
+        h+='<table><tr><th>Listing</th><th class="n">Price</th>'+(j.belowMyPrice?'<th class="n">Vs mine</th>':'')+'</tr>';
+        j.competitors.forEach(c=>{h+='<tr><td>'+(c.link?'<a href="'+esc(c.link)+'" target="_blank" rel="noopener">'+esc(c.title)+'</a>':esc(c.title))+'</td><td class="n">'+usd(c.price)+'</td>'+(j.belowMyPrice?'<td class="n down">'+usd(c.gap)+' ('+c.gapPct+'%)</td>':'')+'</tr>'});
+        h+='</table>';
+      }
+      (j.notes||[]).forEach(n=>{h+='<div class="note">'+esc(n)+'</div>'});
+      $('cout').innerHTML=h;
+    }
+    $('cst').textContent='Done in '+Math.round((Date.now()-t0)/1000)+'s';
+  }catch(e){$('cout').innerHTML='<div class="err">Could not reach the competitor check. Check that its n8n workflow is published.</div>';$('cst').textContent=''}
+  clearInterval(tick);$('cgo').disabled=false;
 };
 </script></main><footer>LeisureMod internal tool. Live Wayfair orders and Sellercloud costs only.</footer></body></html>
