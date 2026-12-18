@@ -39,6 +39,7 @@ footer{text-align:center;color:var(--mute);font-size:12px;padding:0 16px 32px}
   <div class="row"><label for="mp">My price (optional)</label><input id="mp" inputmode="decimal" placeholder="Only if not found automatically"></div></div>
   <div class="two"><div class="row"><label for="mk">Marketplace</label><select id="mk"><option value="target">Target</option></select></div>
   <div class="row"><label for="pn">Product name or listing link (recommended)</label><input id="pn" placeholder="e.g. 36 inch round outdoor side table"></div></div>
+  <div class="row"><label for="pt">Or write what you want in plain text</label><textarea id="pt" placeholder="e.g. Find 36 inch round outdoor side tables on Target under $80, cheapest first"></textarea></div>
   <button id="cgo">Check competitors</button>
   <div class="hint">Uses a Google search limited to the chosen marketplace. Takes about 30 to 90 seconds.</div>
 </div>
@@ -50,13 +51,13 @@ const CURLS={wayfair:'https://leisuremod.app.n8n.cloud/webhook/wayfair-competito
 const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const usd=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 $('cgo').onclick=async()=>{
-  const p=$('pass').value,sku=$('sku').value.trim();
-  if(!p||!sku){alert('Enter the passcode and a SKU.');return}
+  const p=$('pass').value,pt=$('pt').value.trim(),sku=$('sku').value.trim()||(pt?'TEXT':'');
+  if(!p||!sku){alert('Enter the passcode and a SKU, or write what you want in plain text.');return}
   $('cgo').disabled=true;$('cres').hidden=false;$('cout').innerHTML='';
   const t0=Date.now(),tick=setInterval(()=>{$('cst').textContent='Working\u2026 '+Math.round((Date.now()-t0)/1000)+'s'},500);
   try{
     const mk=$('mk').value,list=mk==='both'?['wayfair','target']:[mk];
-    const payload=m=>JSON.stringify({sku:sku,myPrice:$('mp').value.trim(),marketplace:m,productName:$('pn').value.trim(),passcode:p});
+    const payload=m=>JSON.stringify({sku:sku,myPrice:$('mp').value.trim(),marketplace:m,productName:[$('pn').value.trim(),pt].filter(Boolean).join(' - '),passcode:p});
     const calls=await Promise.all(list.map(async m=>{const r=await fetch(CURLS[m],{method:'POST',headers:{'Content-Type':'text/plain'},body:payload(m)});let j={};try{j=await r.json()}catch(e){}return{r:r,j:j,m:m}}));
     const bad=calls.find(c=>!c.r.ok||c.j.ok===false);
     const r=bad?bad.r:calls[0].r;
