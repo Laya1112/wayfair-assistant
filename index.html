@@ -26,7 +26,7 @@ button:hover{background:#163a4c}button:disabled{opacity:.6;cursor:wait}.hint{fon
 h2{font:500 20px 'Playfair Display',serif;color:var(--acc);margin:6px 0 14px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:560px){.two{grid-template-columns:1fr}}
 table{width:100%;border-collapse:collapse;font-size:14px;margin-top:10px}th{text-align:left;font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--mute);border-bottom:1px solid var(--line);padding:6px 8px}td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}td.n{text-align:right;white-space:nowrap}a{color:var(--acc)}.down{color:#1d7a4d;font-weight:600}.sum{font-size:17px;margin:2px 0 4px}.note{color:var(--mute);font-size:13px;margin-top:10px}
 footer{text-align:center;color:var(--mute);font-size:12px;padding:0 16px 32px}
-</style></head><body><header><div class="mark"><b>LM</b><span>LEISUREMOD</span><i>From comfort, legacy</i></div></header><main>
+.tw{overflow-x:auto}.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:8px 0 16px}@media(max-width:700px){.grid4{grid-template-columns:repeat(2,1fr)}}.tile{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}.tile span{display:block;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}.tile b{font-size:18px}.rep{margin-top:18px}.mdh{font-family:"Playfair Display",serif;margin:18px 0 6px}.rep ul{padding-left:20px}</style></head><body><header><div class="mark"><b>LM</b><span>LEISUREMOD</span><i>From comfort, legacy</i></div></header><main>
 <h1>Target Competitor Price Check</h1>
 <p class="sub">Check LeisureMod products against similar listings on Target.com priced below yours.</p>
 <div class="card">
@@ -44,6 +44,16 @@ footer{text-align:center;color:var(--mute);font-size:12px;padding:0 16px 32px}
   <div class="hint">Uses a Google search limited to the chosen marketplace. Takes about 30 to 90 seconds.</div>
 </div>
 <div class="card" id="cres" hidden><div id="cst" class="status"></div><div id="cout"></div></div>
+
+<div class="card" id="rep">
+  <h2>Target pricing report</h2>
+  <p class="sub" style="margin:0 0 14px">Paste your Target price table (copy the rows from a spreadsheet, header row included). Useful columns: SKU, Product name, Cost, Price (Target listed), Units, Ad spend, MAP, Shipping, Packaging, Fees. Margins and totals are calculated exactly; the written strategy uses only those figures.</p>
+  <div class="row"><label for="td">Your table</label><textarea id="td" style="min-height:150px" placeholder="SKU&#9;Product name&#9;Cost&#9;Price&#9;Units&#9;Ad spend&#10;LMOD1591&#9;36 inch round side table&#9;40.00&#9;89.99&#9;12&#9;30"></textarea></div>
+  <div class="row"><label for="tn">Notes for the report (optional)</label><input id="tn" placeholder="e.g. Target margin goal 25 percent, last 30 days"></div>
+  <button id="rgo">Generate report</button>
+  <div class="hint">Takes about 1 to 2 minutes. Nothing is searched online: only your table is used.</div>
+</div>
+<div class="card" id="rres" hidden><div id="rst" class="status"></div><div id="rout"></div><button id="rdl" hidden style="margin-top:14px">Download report</button></div>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -84,4 +94,40 @@ $('cgo').onclick=async()=>{
   }catch(e){$('cout').innerHTML='<div class="err">Could not reach the competitor check. Check that its n8n workflow is published.</div>';$('cst').textContent=''}
   clearInterval(tick);$('cgo').disabled=false;
 };
+
+const RURL='https://leisuremod.app.n8n.cloud/webhook/target-report';
+const md=t=>{const L=String(t||'').split('\n');let o='',i=0,ul=false;const inl=x=>esc(x).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');const cl=()=>{if(ul){o+='</ul>';ul=false}};
+while(i<L.length){const l=L[i];
+if(/^\s*\|.*\|\s*$/.test(l)&&i+1<L.length&&/^\s*\|[\s:|-]+\|\s*$/.test(L[i+1])){cl();const cells=r=>r.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());o+='<div class="tw"><table><thead><tr>'+cells(l).map(c=>'<th>'+inl(c)+'</th>').join('')+'</tr></thead><tbody>';i+=2;while(i<L.length&&/^\s*\|.*\|\s*$/.test(L[i])){o+='<tr>'+cells(L[i]).map(c=>'<td>'+inl(c)+'</td>').join('')+'</tr>';i++}o+='</tbody></table></div>';continue}
+const h=l.match(/^(#{1,4})\s+(.*)/);if(h){cl();o+='<h'+(h[1].length+1)+' class="mdh">'+inl(h[2])+'</h'+(h[1].length+1)+'>';i++;continue}
+const b=l.match(/^\s*(?:[-*]|\d+[.)])\s+(.*)/);if(b){if(!ul){o+='<ul>';ul=true}o+='<li>'+inl(b[1])+'</li>';i++;continue}
+cl();if(l.trim())o+='<p>'+inl(l)+'</p>';i++}cl();return o};
+let LASTREP='';
+$('rgo').onclick=async()=>{
+  const p=$('pass').value,d=$('td').value.trim();
+  if(!p||!d){alert('Enter the passcode and paste your table.');return}
+  $('rgo').disabled=true;$('rres').hidden=false;$('rout').innerHTML='';$('rdl').hidden=true;
+  const t0=Date.now(),tick=setInterval(()=>{$('rst').textContent='Working\u2026 '+Math.round((Date.now()-t0)/1000)+'s'},500);
+  try{
+    const r=await fetch(RURL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({data:d,notes:$('tn').value.trim(),passcode:p})});
+    let j={};try{j=await r.json()}catch(e){}
+    if(!r.ok||j.ok===false){$('rout').innerHTML='<div class="err">'+esc(j.answer||j.error||('Request failed ('+r.status+').'))+'</div>'}
+    else{
+      const c=j.computed||{},t=c.totals||{};
+      let h='<div class="grid4">';
+      [['SKUs',t.rows],['With margin',t.withMargin],['Units',t.units],['Revenue',t.revenue==null?'n/a':usd(t.revenue)],['Gross profit',t.gross==null?'n/a':usd(t.gross)],['Ad spend',t.ad?usd(t.ad):'n/a'],['Profit after ads',t.afterAds==null?'n/a':usd(t.afterAds)],['Losing money',t.negative]].forEach(x=>{h+='<div class="tile"><span>'+esc(x[0])+'</span><b>'+esc(x[1]==null?'n/a':x[1])+'</b></div>'});
+      h+='</div>';
+      const f=v=>v==null?'n/a':usd(v);
+      h+='<div class="tw"><table><thead><tr><th>SKU</th><th>Price</th><th>Cost</th><th>Margin/unit</th><th>Margin %</th><th>Units</th><th>Profit after ads</th></tr></thead><tbody>';
+      (c.rows||[]).forEach(r=>{h+='<tr><td>'+esc(r.sku)+(r.name?'<br><span class="note">'+esc(r.name)+'</span>':'')+'</td><td>'+f(r.price)+'</td><td>'+f(r.cost)+'</td><td>'+f(r.margin)+'</td><td>'+(r.marginPct==null?'n/a':r.marginPct+'%')+'</td><td>'+(r.units==null?'n/a':r.units)+'</td><td>'+f(r.afterAds!=null?r.afterAds:r.gross)+'</td></tr>'});
+      h+='</tbody></table></div>';
+      h+=(j.notes||[]).map(n=>'<div class="note">'+esc(n)+'</div>').join('');
+      h+='<div class="rep">'+md(j.report||'')+'</div>';
+      $('rout').innerHTML=h;LASTREP=h;$('rdl').hidden=false;
+    }
+    $('rst').textContent='Done in '+Math.round((Date.now()-t0)/1000)+'s';
+  }catch(e){$('rout').innerHTML='<div class="err">Could not reach the report service. Check that its n8n workflow is published.</div>';$('rst').textContent=''}
+  clearInterval(tick);$('rgo').disabled=false;
+};
+$('rdl').onclick=()=>{const st='body{font-family:Arial,sans-serif;max-width:980px;margin:24px auto;padding:0 16px;color:#1c3a4b}table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}th,td{border-bottom:1px solid #ddd;padding:6px 8px;text-align:left}.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.tile{border:1px solid #ddd;padding:10px;border-radius:8px}.tile span{display:block;font-size:11px;text-transform:uppercase;color:#666}.note{color:#666;font-size:12px}';const b=new Blob(['<!doctype html><meta charset="utf-8"><title>LeisureMod Target pricing report</title><style>'+st+'</style><h1>LeisureMod Target pricing report</h1>'+LASTREP],{type:'text/html'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='target-pricing-report-'+new Date().toISOString().slice(0,10)+'.html';a.click()};
 </script></main><footer>LeisureMod internal tool. Prices come from a Google search of Target.com. Verify before acting.</footer></body></html>
