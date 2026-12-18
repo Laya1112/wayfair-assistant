@@ -16,8 +16,8 @@ h1{font:500 32px/1.2 'Playfair Display',serif;margin:0 0 6px;color:var(--acc)}
 p.sub{color:var(--mute);margin:0 0 26px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:18px;box-shadow:0 1px 2px rgba(28,58,75,.04)}
 label{display:block;font-size:12px;font-weight:600;letter-spacing:.8px;text-transform:uppercase;color:var(--mute);margin:0 0 7px}
-input,textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
-textarea{min-height:100px;resize:vertical}input:focus,textarea:focus{outline:2px solid var(--gold);outline-offset:1px;background:#fff}
+input,textarea,select{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
+textarea{min-height:100px;resize:vertical}input:focus,textarea:focus,select:focus{outline:2px solid var(--gold);outline-offset:1px;background:#fff}
 .row{margin-bottom:16px}button{font:inherit;font-weight:600;background:var(--acc);color:#fff;border:0;border-radius:999px;padding:11px 30px;cursor:pointer;transition:background .15s}
 button:hover{background:#163a4c}button:disabled{opacity:.6;cursor:wait}.hint{font-size:13px;color:var(--mute);margin-top:12px}
 #out{white-space:pre-wrap;word-wrap:break-word}.err{color:#b3392b}.status{color:var(--gold);font-weight:600;font-size:13px;letter-spacing:.4px;margin-bottom:10px}
@@ -40,11 +40,13 @@ footer{text-align:center;color:var(--mute);font-size:12px;padding:0 16px 32px}
 <div class="card" id="res" hidden><div id="st" class="status"></div><div id="out"></div></div>
 <div class="card" id="comp">
   <h2>2. Competitor price check</h2>
-  <p class="sub" style="margin:0 0 14px">Enter a SKU. The assistant finds your Wayfair price for it, then lists up to 10 similar Wayfair listings priced below yours.</p>
+  <p class="sub" style="margin:0 0 14px">Enter a SKU and pick a marketplace. The assistant finds your price there, then lists up to 10 similar listings priced below yours.</p>
   <div class="two"><div class="row"><label for="sku">SKU</label><input id="sku" placeholder="e.g. LMOD1591" autocapitalize="characters"></div>
   <div class="row"><label for="mp">My price (optional)</label><input id="mp" inputmode="decimal" placeholder="Only if not found automatically"></div></div>
+  <div class="two"><div class="row"><label for="mk">Marketplace</label><select id="mk"><option value="wayfair">Wayfair</option><option value="target">Target</option><option value="both">Wayfair and Target</option></select></div>
+  <div class="row"><label for="pn">Product name or listing link (recommended)</label><input id="pn" placeholder="e.g. 36 inch round outdoor side table"></div></div>
   <button id="cgo">Check competitors</button>
-  <div class="hint">Uses Google Shopping results limited to Wayfair. Takes about 10 to 30 seconds.</div>
+  <div class="hint">Uses a Google search limited to the chosen marketplace. Takes about 30 to 90 seconds.</div>
 </div>
 <div class="card" id="cres" hidden><div id="cst" class="status"></div><div id="cout"></div></div>
 
@@ -67,7 +69,7 @@ $('go').onclick=async()=>{
   clearInterval(tick);$('go').disabled=false;
 };
 
-const CURL='https://leisuremod.app.n8n.cloud/webhook/wayfair-competitors';
+const CURLS={wayfair:'https://leisuremod.app.n8n.cloud/webhook/wayfair-competitors',target:'https://leisuremod.app.n8n.cloud/webhook/target-competitors'};
 const esc=t=>String(t==null?'':t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const usd=n=>'$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 $('cgo').onclick=async()=>{
@@ -76,15 +78,25 @@ $('cgo').onclick=async()=>{
   $('cgo').disabled=true;$('cres').hidden=false;$('cout').innerHTML='';
   const t0=Date.now(),tick=setInterval(()=>{$('cst').textContent='Working\u2026 '+Math.round((Date.now()-t0)/1000)+'s'},500);
   try{
-    const r=await fetch(CURL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({sku:sku,myPrice:$('mp').value.trim(),passcode:p})});
-    let j={};try{j=await r.json()}catch(e){}
+    const mk=$('mk').value,list=mk==='both'?['wayfair','target']:[mk];
+    const payload=m=>JSON.stringify({sku:sku,myPrice:$('mp').value.trim(),marketplace:m,productName:$('pn').value.trim(),passcode:p});
+    const calls=await Promise.all(list.map(async m=>{const r=await fetch(CURLS[m],{method:'POST',headers:{'Content-Type':'text/plain'},body:payload(m)});let j={};try{j=await r.json()}catch(e){}return{r:r,j:j,m:m}}));
+    const bad=calls.find(c=>!c.r.ok||c.j.ok===false);
+    const r=bad?bad.r:calls[0].r;
+    let j;
+    if(bad){j=bad.j}
+    else{
+      const notes=[];calls.forEach(c=>(c.j.notes||[]).forEach(n=>{if(notes.indexOf(n)<0)notes.push(n)}));
+      j={ok:true,sku:calls[0].j.sku,name:(calls.find(c=>c.j.name)||{j:{}}).j.name||'',byMarketplace:[].concat(...calls.map(c=>c.j.byMarketplace||[])),competitors:[].concat(...calls.map(c=>c.j.competitors||[])),notes:notes};
+    }
     if(!r.ok||j.ok===false){$('cout').innerHTML='<div class="err">'+esc(j.answer||j.error||('Request failed ('+r.status+').'))+'</div>'}
     else{
       let h='<div class="sum"><b>'+esc(j.sku)+'</b>'+(j.name?' \u00b7 '+esc(j.name):'')+'</div>';
-      h+=j.myPrice!=null?'<div>My Wayfair price: <b>'+usd(j.myPrice)+'</b> <span class="note">('+esc(j.myPriceSource)+')</span></div>':'<div class="err">My price not found.</div>';
+      (j.byMarketplace||[]).forEach(b=>{h+=b.myPrice!=null?'<div>My '+esc(b.marketplace)+' price: <b>'+usd(b.myPrice)+'</b> <span class="note">('+esc(b.myPriceSource)+')</span></div>':'<div class="err">My '+esc(b.marketplace)+' price not found.</div>'});
       if(j.competitors&&j.competitors.length){
-        h+='<table><tr><th>Listing</th><th class="n">Price</th>'+(j.belowMyPrice?'<th class="n">Vs mine</th>':'')+'</tr>';
-        j.competitors.forEach(c=>{h+='<tr><td>'+(c.link?'<a href="'+esc(c.link)+'" target="_blank" rel="noopener">'+esc(c.title)+'</a>':esc(c.title))+'</td><td class="n">'+usd(c.price)+'</td>'+(j.belowMyPrice?'<td class="n down">'+usd(c.gap)+' ('+c.gapPct+'%)</td>':'')+'</tr>'});
+        const hasGap=j.competitors.some(c=>c.gap!=null);
+        h+='<table><tr><th>Listing</th><th>Site</th><th class="n">Price</th>'+(hasGap?'<th class="n">Vs mine</th>':'')+'</tr>';
+        j.competitors.forEach(c=>{h+='<tr><td>'+(c.link?'<a href="'+esc(c.link)+'" target="_blank" rel="noopener">'+esc(c.title)+'</a>':esc(c.title))+'</td><td>'+esc(c.marketplace||'')+'</td><td class="n">'+usd(c.price)+'</td>'+(hasGap?'<td class="n down">'+(c.gap!=null?usd(c.gap)+' ('+c.gapPct+'%)':'')+'</td>':'')+'</tr>'});
         h+='</table>';
       }
       (j.notes||[]).forEach(n=>{h+='<div class="note">'+esc(n)+'</div>'});
